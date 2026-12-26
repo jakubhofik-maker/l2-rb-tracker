@@ -47,12 +47,92 @@
       .replace(/\s+/g, ' ');
   }
 
+  const KNOWN_L2_BOSSES = [
+    // Epic
+    'Queen Ant', 'Core', 'Orfen', 'Zaken', 'Baium', 'Antharas', 'Valakas', 'Frintezza', 'Beleth',
+    // Sub & Nobl
+    "Shilen's Messenger Cabrio", 'Death Lord Hallate', 'Kernon', 'Longhorn Golkonda', 'Flame of Splendor Barakiel',
+    // Alliance
+    "Ketra's Hero Hekaton", "Ketra's Commander Tayr", "Ketra's Chief Brakki",
+    "Varka's Hero Shadith", "Varka's Commander Mos", "Varka's Chief Horus",
+    // 80+
+    'Uruka', 'Sailren', 'Tiat', 'Ekimus', 'Baylor', 'Darnel', 'Kechi', 'Tears',
+    'Ember', 'Nastron', 'Ashakiel', 'Anaz', 'Master Anays',
+    // 70+
+    'Korim', "Anakim's Nemesis Zakaron", 'Roaring Skylancer', "Fafurion's Herald Lokness",
+    'Beast Lord Behemoth', 'Palibati Queen Themis', 'Meanas Anor', 'Immortal Savior Mardil',
+    'Doom Blade Tanatos', 'Water Dragon Seer Sheshark', 'Vanor Chief Kandra', 'Plague Golem',
+    'Icicle Emperor Bumbalump', 'Antharas Priest Cloe', 'Krokian Padisha Sobekk',
+    'Death Lord Ipos', 'Death Lord Shax', 'Storm Winged Naga', 'Last Lesser Giant Olkuth',
+    'Palatanos of Horrific Power', 'Ocean Flame Ashakiel', 'Bloody Empress Decarbia',
+    'Hestia, Guardian Deity of the Hot Springs', 'Cherub Galaxia', 'Fire of Wrath Shuriel',
+    'Last Lesser Giant Glaki', 'Demon Kurikups', 'Lord Ishka', 'Lilith', 'Anakim',
+    // 60+
+    'Ancient Weird Drake', 'Lord of Destruction', 'Gorgolos', 'Taik High Prefect Arak',
+    'Giant Marpanak', 'Furious Thieles', 'Fairy Queen Timiniel', 'Rahha', 'Shilen\'s Priest Hisilrome',
+    'Demon\'s Agent Falston', 'Guardian of the Statue of Giant Karum', 'The 3rd Underwater Guardian',
+    'Hekaton Prime', 'Ghost of the Well Lidia', 'Roaring Lord Kastor', 'Enmity Ghost Ramdal',
+    // 50+
+    'Zaken\'s Butcher Krantz', 'Ghost Knight Kabed', 'Carnamakos', 'Beleth\'s Seer Sephia',
+    'Captain of the Ice Queen\'s Royal Guard', 'Bandit Leader Barda', 'Red Flag Shaka',
+    'Eva\'s Guardian Millenu', 'Atraiban', 'Deadman Ereve', 'Cursed Clara', 'Fairy Queen',
+    'Magus Kenishee', 'Harit Guardian Garangky', 'Necrosentinel Guard', 'Pan Dryad',
+    'Sorcerer Isirr', 'Biconne of Blue Sky', 'Verfa', 'Katu Van Leader Atui', 'Grave Robber Kim',
+    // 20-40+
+    'Discarded Guardian', 'Zombie Lord Crowl', 'Zombie Lord Farakelsus', 'Langk Matriarch Rashkos',
+    'Paniel the Unicorn', 'Sukar Wererat Chief', 'Tracker Leader Sharuk', 'Serpent Demon Bifrons',
+    'Malex Herald of Dagoniel', 'Ikuntai', 'Mammon Collector Talos', 'Madness Beast',
+    'Remnant of Chaos', 'Tiger Hornet', 'Elf Renoa', 'Ragraman',
+    'Turek Mercenary Captain', 'Nurka\'s Messenger', 'Vuku Grand Seer Gharmash', 'Kuroboros\' Priest',
+    'Unrequited Kael', 'Cat\'s Eye Bandit', 'Eye of Beleth', 'Earth Protector Panathen',
+    'Soul Scavenger', 'Flame Lord Shadar', 'Corsair Captain Kylon', 'Captain of Red Flag Shaka',
+    'Skyla', 'Stakato Queen Zyrnna', 'Flamelord', 'Black Lily', 'Water Spirit Lian',
+    'Gwindorr', 'Apepi', 'Iron Giant Totem', 'Timak Orc Gosmos', 'Timak Orc Hunter A',
+    'Shacram', 'Fafurion\'s Page Sika', 'Rotten Tree Repiro', 'Dread Avenger Kraven',
+    'Handmaiden of Orfen', 'Premo Prime', 'Queen\'s Royal Guard', 'Cursed Guardian',
+    'Enchanted Forest Watcher Ruell', 'King Tarlk', 'Gargoyle Lord Sirocco',
+  ];
+
   function ocrLooseKey(name) {
     return normalizeNameKey(name)
       .replace(/0/g, 'o')
       .replace(/[1|l]/g, 'i')
       .replace(/5/g, 's')
+      .replace(/3/g, 'e')
+      .replace(/8/g, 'b')
+      .replace(/4/g, 'a')
+      .replace(/rn/g, 'm')
+      .replace(/vv/g, 'w')
+      .replace(/cl/g, 'd')
       .replace(/ /g, '');
+  }
+
+  function correctBossNameFromDictionary(name) {
+    if (!name) return name;
+    const key = normalizeNameKey(name);
+    const loose = ocrLooseKey(name);
+    if (!key || loose.length < 4) return name;
+
+    let bestName = null;
+    let bestScore = 0;
+
+    for (const candidate of KNOWN_L2_BOSSES) {
+      const cKey = normalizeNameKey(candidate);
+      const cLoose = ocrLooseKey(candidate);
+      if (key === cKey) return candidate;
+      if (loose === cLoose) return candidate;
+
+      const maxLen = Math.max(loose.length, cLoose.length);
+      if (Math.abs(loose.length - cLoose.length) > Math.ceil(maxLen * 0.3)) continue;
+      const dist = levenshtein(loose, cLoose);
+      const score = 1 - dist / maxLen;
+      if (score >= 0.78 && score > bestScore) {
+        bestScore = score;
+        bestName = candidate;
+      }
+    }
+
+    return bestName || name;
   }
 
   function levenshtein(a, b) {
@@ -463,14 +543,15 @@
 
     if (!type) return null;
 
-    const name = cleanBossName(line, matchedSpans);
-    if (!name) return null;
+    const rawName = cleanBossName(line, matchedSpans);
+    if (!rawName) return null;
 
     // Ignore pure noise words
-    if (/^(alive|dead|online|offline|respawn|spawn|time|status|error|loading)$/i.test(name)) {
+    if (/^(alive|dead|online|offline|respawn|spawn|time|status|error|loading)$/i.test(rawName)) {
       return null;
     }
 
+    const name = correctBossNameFromDictionary(rawName);
     return {
       name,
       type, // exact | window | countdown | alive | dead

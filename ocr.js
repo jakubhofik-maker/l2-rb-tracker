@@ -58,6 +58,28 @@
     const imgData = ctx.getImageData(pad, pad, drawW, drawH);
     const d = imgData.data;
 
+    // Gentle 3x3 sharpen on luminance before inversion helps crisp up thin L2 font strokes
+    if (preset === 'dark_ui_soft' || preset === 'dark_ui') {
+      const copy = new Uint8ClampedArray(d);
+      const w4 = drawW * 4;
+      const amount = 0.45;
+      for (let y = 1; y < drawH - 1; y++) {
+        for (let x = 1; x < drawW - 1; x++) {
+          const idx = y * w4 + x * 4;
+          for (let c = 0; c < 3; c++) {
+            const center = copy[idx + c];
+            const neighbors =
+              copy[idx - 4 + c] +
+              copy[idx + 4 + c] +
+              copy[idx - w4 + c] +
+              copy[idx + w4 + c];
+            const sharp = center * (1 + 4 * amount) - neighbors * amount;
+            d[idx + c] = sharp < 0 ? 0 : sharp > 255 ? 255 : sharp;
+          }
+        }
+      }
+    }
+
     if (preset === 'dark_ui_soft') {
       // Soft grayscale inversion tuned for L2 dark UI:
       // Kills dark window background completely while preserving antialiasing on ':', '-', '.'
