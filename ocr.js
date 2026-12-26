@@ -6,10 +6,10 @@
 
   /**
    * Draws preprocessed image (optionally cropped) onto targetCanvas.
-   * preset: 'dark_ui' | 'light_ui' | 'color_auto'
+   * preset: 'dark_ui_soft' | 'dark_ui' | 'light_ui' | 'color_auto'
    */
   function preprocessToCanvas(sourceImg, targetCanvas, options) {
-    const preset = options?.preset || 'dark_ui';
+    const preset = options?.preset || 'dark_ui_soft';
     const threshold = Number.isFinite(options?.threshold) ? options.threshold : 135;
     const crop = options?.crop || null; // { x, y, w, h } in natural image pixels
 
@@ -22,51 +22,84 @@
       ? Math.max(10, Math.min(sourceImg.naturalHeight - sy, Math.round(crop.h)))
       : sourceImg.naturalHeight;
 
-    // Upscale small game screenshots for dramatically better OCR accuracy
-    let scale = 2.5;
-    if (sw > 1400 || sh > 1000) scale = 1.5;
-    if (sw > 2200 || sh > 1400) scale = 1.1;
-    if (sw < 600 && sh < 400) scale = 3.0;
+    // Upscale game screenshots so small dots/colons/hyphens survive OCR cleanly
+    let scale = 3.0;
+    if (sw > 1100 || sh > 800) scale = 2.2;
+    if (sw > 1600 || sh > 1100) scale = 1.6;
+    if (sw > 2400 || sh > 1500) scale = 1.2;
 
-    // Keep max canvas dimension reasonable
-    const maxDim = 2800;
+    const maxDim = 3200;
     if (sw * scale > maxDim) scale = maxDim / sw;
     if (sh * scale > maxDim) scale = Math.min(scale, maxDim / sh);
 
-    const tw = Math.max(1, Math.round(sw * scale));
-    const th = Math.max(1, Math.round(sh * scale));
+    const pad = 24;
+    const drawW = Math.max(1, Math.round(sw * scale));
+    const drawH = Math.max(1, Math.round(sh * scale));
+    const tw = drawW + pad * 2;
+    const th = drawH + pad * 2;
 
     targetCanvas.width = tw;
     targetCanvas.height = th;
     const ctx = targetCanvas.getContext('2d', { willReadFrequently: true });
+
+    // Fill padding with white for inverted modes (helps Tesseract read edge columns)
+    ctx.fillStyle = preset === 'color_auto' ? '#000000' : '#ffffff';
+    ctx.fillRect(0, 0, tw, th);
+
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(sourceImg, sx, sy, sw, sh, 0, 0, tw, th);
+    ctx.drawImage(sourceImg, sx, sy, sw, sh, pad, pad, drawW, drawH);
 
     if (preset === 'color_auto') {
       return targetCanvas;
     }
 
-    const imgData = ctx.getImageData(0, 0, tw, th);
+    // Only process the inner image area (leave clean white padding border)
+    const imgData = ctx.getImageData(pad, pad, drawW, drawH);
     const d = imgData.data;
 
-    // Quick average luminance check for dark_ui auto safeguard
-    for (let i = 0; i < d.length; i += 4) {
-      const r = d[i];
-      const g = d[i + 1];
-      const b = d[i + 2];
-      // Weighted luminance that keeps bright gold/green/red game text visible
-      let lum = 0.299 * r + 0.587 * g + 0.114 * b;
-      const maxCh = Math.max(r, g, b);
-      if (preset === 'dark_ui') {
-        // Favor max channel slightly so red/blue raid boss names on dark backgrounds don't vanish
-        lum = 0.55 * lum + 0.45 * maxCh;
-        const val = lum >= threshold ? 0 : 255; // invert: dark text on white background
+    if (preset === 'dark_ui_soft') {
+      // Soft grayscale inversion tuned for L2 dark UI:
+      // Kills dark window background completely while preserving antialiasing on ':', '-', '.'
+      const bgCut = Math.max(25, Math.min(140, Math.round(threshold * 0.52)));
+      const fgCut = Math.max(bgCut + 35, Math.min(245, Math.round(threshold * 1.15)));
+      const span = fgCut - bgCut;
+
+      for (let i = 0; i < d.length; i += 4) {
+        const r = d[i];
+        const g = d[i + 1];
+        const b = d[i + 2];
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        const maxCh = Math.max(r, g, b);
+        // Favor maxCh so orange boss names & red "Dead" stay crisp and readable
+        const signal = 0.45 * lum + 0.55 * maxCh;
+
+        let norm = (signal - bgCut) / span;
+        if (norm < 0) norm = 0;
+        else if (norm > 1) norm = 1;
+        // Slight gamma boost makes thin punctuation darker
+        norm = Math.pow(norm, 0.78);
+        const val = Math.round((1 - norm) * 255);
         d[i] = val;
         d[i + 1] = val;
         d[i + 2] = val;
-      } else if (preset === 'light_ui') {
-        // Boost contrast and threshold dark text on light background
+      }
+    } else if (preset === 'dark_ui') {
+      for (let i = 0; i < d.length; i += 4) {
+        const r = d[i];
+        const g = d[i + 1];
+        const b = d[i + 2];
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        const maxCh = Math.max(r, g, b);
+        const signal = 0.5 * lum + 0.5 * maxCh;
+        const val = signal >= threshold ? 0 : 255;
+        d[i] = val;
+        d[i + 1] = val;
+        d[i + 2] = val;
+      }
+    } else if (preset === 'light_ui') {
+      for (let i = 0; i < d.length; i += 4) {
+        const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
         const val = lum <= threshold ? 0 : 255;
         d[i] = val;
         d[i + 1] = val;
@@ -74,7 +107,7 @@
       }
     }
 
-    ctx.putImageData(imgData, 0, 0);
+    ctx.putImageData(imgData, pad, pad);
     return targetCanvas;
   }
 
@@ -124,7 +157,7 @@
 
       await currentWorker.setParameters({
         preserve_interword_spaces: '1',
-        tessedit_pageseg_mode: '6', // Assume uniform block of text (great for tables/lists)
+        tessedit_pageseg_mode: '6', // Uniform block of text (tables/lists)
       });
     } else {
       report('Čtu text ze screenshotu…', 0.25);

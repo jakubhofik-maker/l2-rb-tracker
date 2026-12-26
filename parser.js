@@ -121,19 +121,26 @@
       .replace(/[–—−~]/g, '-')
       .replace(/[\u200B-\u200D\uFEFF]/g, '')
       .replace(/;/g, ':')
-      .replace(/\s*:\s*/g, ':')
-      .replace(/\b(\d{1,2})\s*\.\s*(\d{2})\b(?=\s*($|[-|/,]|am|pm))/gi, (m, h, mm) => {
-        // Only treat HH.MM as time if it doesn't look like a DD.MM. date followed by year or time
-        const hn = Number(h);
-        const mn = Number(mm);
-        if (hn >= 0 && hn <= 23 && mn >= 0 && mn <= 59) return m;
+      .replace(/(\d)\s*,\s*(\d{2})\s*,\s*(20\d{2})/g, '$1.$2.$3')
+      // Compact date from OCR: "26122026" -> "26.12.2026"
+      .replace(/\b([0-3]\d)([01]\d)(20\d{2})\b/g, '$1.$2.$3')
+      // Spaced date from OCR: "26 12 2026" or "26. 12. 2026" -> "26.12.2026"
+      .replace(/\b([0-3]?\d)[.\s]+([01]?\d)[.\s]+(20\d{2})\b/g, '$1.$2.$3')
+      // Fix O/o/I/l inside time-like tokens containing ':': "18:3O", "O9:15", "l2:30"
+      .replace(/\b([0-2OoIl])([0-9OoIl])\s*:\s*([0-5OoIl])([0-9OoIl])(?:\s*:\s*([0-5OoIl])([0-9OoIl]))?\b/g, (m, h1, h2, m1, m2, s1, s2) => {
+        const clean = (x) => x.replace(/[Oo]/g, '0').replace(/[Il]/g, '1');
+        const h = clean(h1 + h2);
+        const mm = clean(m1 + m2);
+        const ss = s1 && s2 ? ':' + clean(s1 + s2) : '';
+        if (+h >= 0 && +h <= 23 && +mm >= 0 && +mm <= 59) return `${h}:${mm}${ss}`;
         return m;
-      });
-
-    // Replace O/o adjacent to digits inside time-like tokens: "18:3O" or "O9:15"
-    s = s.replace(/\b([0-2Oo])([0-9Oo]):([0-5Oo])([0-9Oo])(:([0-5Oo])([0-9Oo]))?\b/g, (m) => {
-      return m.replace(/[Oo]/g, '0');
-    });
+      })
+      // Missing colon in window pair: "0230 - 0300" or "2330-0000" -> "02:30 - 03:00"
+      .replace(/\b([0-2]\d)([0-5]\d)\s*-\s*([0-2]\d)([0-5]\d)\b/g, '$1:$2 - $3:$4')
+      // Normalize spaces around ':'
+      .replace(/\s*:\s*/g, ':')
+      // Normalize spaces around '-' between two times
+      .replace(/(\d{1,2}:\d{2}(?::\d{2})?)\s*[-_=]\s*(\d{1,2}:\d{2}(?::\d{2})?)/g, '$1 - $2');
 
     return s;
   }
@@ -267,6 +274,18 @@
 
   function cleanBossName(raw, matchedSpans) {
     let s = raw;
+
+    // In L2 tables, order is always: [Lvl] [Boss name] [Status] [Respawn] [Radar]
+    // Cut off everything from the first Dead/Alive status word or full date onwards.
+    const statusCut = s.search(/\b(dead|alive|killed|spawned|zivy|živý|mrtvy|mrtvý|respawning)\b/i);
+    if (statusCut > 2) {
+      s = s.slice(0, statusCut);
+    }
+    const dateCut = s.search(/\b(\d{1,2}[./]\d{1,2}[./]20\d{2}|20\d{2}[-/.]\d{1,2}[-/.]\d{1,2})\b/);
+    if (dateCut > 2) {
+      s = s.slice(0, dateCut);
+    }
+
     for (const span of matchedSpans) {
       if (span) s = s.replace(span, ' ');
     }
@@ -295,9 +314,11 @@
       .replace(/\s+/g, ' ')
       .trim();
 
-    if (!s || s.length < 2) return '';
+    if (!s || s.length < 3) return '';
     if (/^[\d\s\-:./]+$/.test(s)) return '';
     if (HEADER_NOISE.test(stripDiacritics(s))) return '';
+    // Reject obvious tab/UI labels
+    if (/(sub\s*&\s*nobl|lvl\+|alliance\s+epic|server\s*time)/i.test(s)) return '';
     return s;
   }
 
@@ -335,8 +356,8 @@
       }
     }
 
-    // 1. Date+time WINDOW: "26.12. 18:00 - 26.12. 22:00" or "2026-12-26 18:00 - 22:00"
-    const dtWinRe = /(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[./]\d{1,2}(?:[./]\d{2,4})?\.?)\s+(\d{1,2}:\d{2}(?::\d{2})?(?:\s*(?:am|pm))?)\s*(?:-|to|do)\s*(?:(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[./]\d{1,2}(?:[./]\d{2,4})?\.?)\s+)?(\d{1,2}:\d{2}(?::\d{2})?(?:\s*(?:am|pm))?)/i;
+    // 1. Date+time WINDOW: "26.12.2026 18:00 - 22:00" OR missing hyphen "26.12.2026 18:00 22:00"
+    const dtWinRe = /(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[./]\d{1,2}(?:[./]\d{2,4})?\.?)\s+(\d{1,2}:\d{2}(?::\d{2})?(?:\s*(?:am|pm))?)\s*(?:-|to|do|\s)\s*(?:(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[./]\d{1,2}(?:[./]\d{2,4})?\.?)\s+)?(\d{1,2}:\d{2}(?::\d{2})?(?:\s*(?:am|pm))?)/i;
     let m = line.match(dtWinRe);
     if (m) {
       const d1 = parseDatePart(m[1], refDate);
@@ -358,9 +379,9 @@
       }
     }
 
-    // 2. Time-only WINDOW: "18:00 - 22:00"
+    // 2. Time-only WINDOW: "18:00 - 22:00" or missing hyphen "18:00 22:00"
     if (!type) {
-      const tWinRe = /\b(\d{1,2}:\d{2}(?::\d{2})?(?:\s*(?:am|pm))?)\s*(?:-|to|do)\s*(\d{1,2}:\d{2}(?::\d{2})?(?:\s*(?:am|pm))?)\b/i;
+      const tWinRe = /\b(\d{1,2}:\d{2}(?::\d{2})?(?:\s*(?:am|pm))?)\s*(?:-|to|do|\s+)\s*(\d{1,2}:\d{2}(?::\d{2})?(?:\s*(?:am|pm))?)\b/i;
       m = line.match(tWinRe);
       if (m) {
         const t1 = parseHourMinSec(m[1]);
@@ -463,7 +484,7 @@
 
   function inferCategory(name, level) {
     const key = normalizeNameKey(name);
-    if (EPIC_NAMES.some((e) => key.includes(e))) return 'Epic';
+    if (EPIC_NAMES.some((e) => key === e || key === `epic ${e}`)) return 'Epic';
     if (Number.isFinite(level)) {
       if (level <= 49) return '20-40 lvl+';
       if (level <= 59) return '50 lvl+';

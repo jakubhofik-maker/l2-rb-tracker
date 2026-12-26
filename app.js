@@ -963,7 +963,7 @@
             <button type="button" class="btn-icon danger p-remove" title="Odstranit řádek">✕</button>
             ${
               showEnd
-                ? `<div class="parsed-match-meta">${matchBadge}${row.category ? `<span class="pill pill-cat">${escapeHtml(row.category)}</span>` : ''}${row.note ? `<span>${escapeHtml(row.note)}</span>` : ''}<span>Konec okna:</span><input type="datetime-local" step="1" class="input input-sm p-end" style="max-width:210px" value="${toDatetimeLocalValue(row.endAt)}" /></div>`
+                ? `<div class="parsed-match-meta">${matchBadge}${row.category ? `<span class="pill pill-cat">${escapeHtml(row.category)}</span>` : ''}${row.note ? `<span>${escapeHtml(row.note)}</span>` : ''}<span>🔔 Alert na 1. čas • Konec okna:</span><input type="datetime-local" step="1" class="input input-sm p-end" style="max-width:210px" value="${toDatetimeLocalValue(row.endAt)}" /></div>`
                 : `<div class="parsed-match-meta">${matchBadge}${row.category ? `<span class="pill pill-cat">${escapeHtml(row.category)}</span>` : ''}${row.note ? `<span>${escapeHtml(row.note)}</span>` : ''}<span>Původně: <em>${escapeHtml(row.rawLine)}</em></span></div>`
             }
           </div>
