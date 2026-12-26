@@ -15,7 +15,10 @@ create table if not exists public.raid_bosses (
 
 create index if not exists raid_bosses_room_idx on public.raid_bosses (room_id);
 
--- Povolí čtení a úpravy všem s přístupem na web (pomocí veřejného anon klíče)
+-- Povolí čtení a úpravy všem s přístupem na web (pomocí veřejného anon/publishable klíče)
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on table public.raid_bosses to anon, authenticated;
+
 alter table public.raid_bosses enable row level security;
 
 drop policy if exists "Public read raid_bosses" on public.raid_bosses;
