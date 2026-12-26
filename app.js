@@ -356,41 +356,41 @@
         const soon = diffStart <= 15 * 60 * 1000;
         return {
           status: soon ? 'soon' : 'upcoming',
-          label: soon ? 'Brzy okno' : 'Čeká na okno',
+          label: soon ? 'Brzy spawn' : 'Čeká',
           pillClass: soon ? 'pill-amber' : 'pill-gold',
           sortBucket: 0,
           sortKey: start,
           countdownMs: diffStart,
           countdownText: formatDuration(diffStart),
-          countdownSub: 'do začátku okna',
-          metaText: `${formatTargetTime(start, nowMs)} – ${pad(new Date(end).getHours())}:${pad(new Date(end).getMinutes())}`,
+          countdownSub: 'do spawnu',
+          metaText: `Spawn: ${formatTargetTime(start, nowMs)}`,
         };
       }
 
       if (diffEnd > 0) {
         return {
           status: 'window',
-          label: 'Aktivní okno',
+          label: 'Může spawnout',
           pillClass: 'pill-danger',
           sortBucket: 1,
           sortKey: end,
           countdownMs: diffEnd,
           countdownText: formatDuration(diffEnd),
-          countdownSub: 'zbývá do konce okna',
-          metaText: `Okno běží do ${formatTargetTime(end, nowMs)}`,
+          countdownSub: 'do konce okna',
+          metaText: `Začátek spawnu: ${formatTargetTime(start, nowMs)}`,
         };
       }
 
       return {
         status: 'past',
-        label: 'Okno skončilo',
+        label: 'Prošlo',
         pillClass: 'pill-info',
         sortBucket: 3,
         sortKey: -end,
         countdownMs: diffEnd,
         countdownText: 'PROŠLO',
         countdownSub: 'Před ' + formatShortDuration(-diffEnd),
-        metaText: `Skončilo ${formatTargetTime(end, nowMs)}`,
+        metaText: `Začátek spawnu byl ${formatTargetTime(start, nowMs)}`,
       };
     }
 
