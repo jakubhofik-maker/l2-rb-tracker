@@ -28,6 +28,9 @@
           <span class="dot-live"></span>
           <span id="liveClock">--:--:--</span>
         </div>
+        <button id="btnDbConfig" class="btn btn-ghost btn-sm" type="button" title="Sdílená cloud databáze">
+          ☁ Lokální režim
+        </button>
         <button id="btnNotifyPerm" class="btn btn-secondary btn-sm" type="button">
           🔔 Povolit upozornění
         </button>
@@ -384,8 +387,44 @@
     </div>
   </div>
 
+  <!-- MODAL: SHARED DATABASE -->
+  <div id="dbModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="dbModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="dbModalTitle">☁ Sdílená databáze (Supabase)</h3>
+        <button id="btnCloseDbModal" class="btn-icon" type="button" aria-label="Zavřít">✕</button>
+      </div>
+      <form id="dbForm" class="modal-body">
+        <p class="panel-desc">
+          Připoj bezplatnou databázi <strong>Supabase</strong>, aby každý, kdo otevře tento web, viděl stejné živé časy RB.
+          Stačí v Supabase spustit soubor <code>supabase_setup.sql</code> a vložit sem <strong>Project URL</strong> + veřejný <strong>anon key</strong> (nebo je uložit do <code>config.js</code> na GitHubu).
+        </p>
+        <div class="field-group">
+          <label for="dbUrlInput" class="field-label">Supabase Project URL</label>
+          <input id="dbUrlInput" type="url" class="input" placeholder="https://xxxxxxxxxxxx.supabase.co" />
+        </div>
+        <div class="field-group">
+          <label for="dbKeyInput" class="field-label">Supabase Anon (public) Key</label>
+          <input id="dbKeyInput" type="text" class="input" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..." />
+        </div>
+        <div class="field-group">
+          <label for="dbRoomInput" class="field-label">Název místnosti / serveru (Room ID)</label>
+          <input id="dbRoomInput" type="text" class="input" value="default" placeholder="default" />
+        </div>
+        <div id="dbStatusMsg" class="panel-desc"></div>
+        <div class="modal-footer">
+          <button id="btnClearDbConfig" class="btn btn-danger-ghost btn-sm" type="button">Odpojit</button>
+          <button id="btnSyncNow" class="btn btn-secondary btn-sm" type="button">↻ Načíst z DB</button>
+          <button class="btn btn-gold btn-sm" type="submit">Připojit &amp; uložit</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Tesseract.js v5 -->
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" defer></script>
+  <script src="config.js" defer></script>
+  <script src="db.js" defer></script>
   <script src="parser.js" defer></script>
   <script src="ocr.js" defer></script>
   <script src="notify.js" defer></script>

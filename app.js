@@ -47,6 +47,7 @@
 
   const el = {
     liveClock: $('liveClock'),
+    btnDbConfig: $('btnDbConfig'),
     btnNotifyPerm: $('btnNotifyPerm'),
     btnOpenSettings: $('btnOpenSettings'),
 
@@ -143,9 +144,20 @@
     volumeVal: $('volumeVal'),
     autoBrowserNotif: $('autoBrowserNotif'),
     autoTabTitle: $('autoTabTitle'),
+
+    dbModal: $('dbModal'),
+    btnCloseDbModal: $('btnCloseDbModal'),
+    dbForm: $('dbForm'),
+    dbUrlInput: $('dbUrlInput'),
+    dbKeyInput: $('dbKeyInput'),
+    dbRoomInput: $('dbRoomInput'),
+    dbStatusMsg: $('dbStatusMsg'),
+    btnClearDbConfig: $('btnClearDbConfig'),
+    btnSyncNow: $('btnSyncNow'),
   };
 
   let currentHeroBossId = null;
+  let isSyncingDb = false;
 
   function $(id) {
     return document.getElementById(id);
@@ -162,6 +174,71 @@
 
   function saveBosses() {
     localStorage.setItem(STORAGE_BOSSES, JSON.stringify(bosses));
+  }
+
+  function updateDbButton() {
+    const cfg = window.L2Db ? L2Db.getConfig() : { isConfigured: false };
+    if (cfg.isConfigured) {
+      el.btnDbConfig.textContent = `☁ Sdílená DB (${cfg.roomId})`;
+      el.btnDbConfig.classList.remove('btn-ghost');
+      el.btnDbConfig.classList.add('btn-emerald');
+    } else {
+      el.btnDbConfig.textContent = '☁ Lokální režim';
+      el.btnDbConfig.classList.remove('btn-emerald');
+      el.btnDbConfig.classList.add('btn-ghost');
+    }
+  }
+
+  async function syncFromDb(silent) {
+    if (!window.L2Db || !L2Db.getConfig().isConfigured || isSyncingDb) return;
+    isSyncingDb = true;
+    try {
+      const remote = await L2Db.fetchBosses();
+      // Preserve per-user mute preference (notify) from localStorage if boss exists locally
+      const localMute = new Map(bosses.map((b) => [b.id, b.notify]));
+      bosses = remote.map((b) => ({
+        ...b,
+        notify: localMute.has(b.id) ? localMute.get(b.id) : b.notify,
+      }));
+      saveBosses();
+      tick();
+      if (!silent) {
+        L2Notify.showToast('Synchronizováno', `Načteno ${bosses.length} RB ze sdílené databáze.`, 'success');
+      }
+    } catch (err) {
+      if (!silent) {
+        L2Notify.showToast('Chyba databáze', err.message || 'Nepodařilo se spojit se Supabase.', 'error');
+      }
+    } finally {
+      isSyncingDb = false;
+    }
+  }
+
+  async function dbUpsertList(list) {
+    if (!window.L2Db || !L2Db.getConfig().isConfigured || !list.length) return;
+    try {
+      await L2Db.upsertBosses(list);
+    } catch (err) {
+      L2Notify.showToast('Chyba ukládání do DB', err.message || 'Změna se uložila jen lokálně.', 'error');
+    }
+  }
+
+  async function dbDeleteOne(id) {
+    if (!window.L2Db || !L2Db.getConfig().isConfigured) return;
+    try {
+      await L2Db.deleteBoss(id);
+    } catch (err) {
+      L2Notify.showToast('Chyba mazání v DB', err.message || 'Nepodařilo se smazat z DB.', 'error');
+    }
+  }
+
+  async function dbClearAll() {
+    if (!window.L2Db || !L2Db.getConfig().isConfigured) return;
+    try {
+      await L2Db.clearRoom();
+    } catch (err) {
+      L2Notify.showToast('Chyba mazání DB', err.message || 'Nepodařilo se vyčistit databázi.', 'error');
+    }
   }
 
   function saveSettings() {
@@ -905,6 +982,7 @@
     let updatedCount = 0;
     let addedCount = 0;
     const nowMs = Date.now();
+    const changed = [];
 
     for (const row of selected) {
       const normalizedType = row.type === 'countdown' ? 'exact' : row.type;
@@ -925,9 +1003,10 @@
             if (k.startsWith(existing.id + '|')) delete firedAlerts[k];
           }
         }
+        changed.push(existing);
         updatedCount++;
       } else {
-        bosses.push({
+        const created = {
           id: uid(),
           name: row.name.trim(),
           category: row.category || '',
@@ -937,13 +1016,16 @@
           note: row.note || '',
           notify: true,
           updatedAt: nowMs,
-        });
+        };
+        bosses.push(created);
+        changed.push(created);
         addedCount++;
       }
     }
 
     saveBosses();
     saveFired();
+    dbUpsertList(changed);
     parsedDraft = [];
     el.parsedPreview.classList.add('hidden');
     tick();
@@ -1078,6 +1160,7 @@
     firedAlerts = {};
     saveBosses();
     saveFired();
+    dbUpsertList(bosses);
     tick();
     L2Notify.showToast('Ukázkové RB načteny', 'Vyzkoušej si odpočet, vložení screenshotu přes Ctrl+V i test zvuku.', 'success');
   }
@@ -1293,6 +1376,7 @@
       boss.endAt = null;
       boss.updatedAt = Date.now();
       saveBosses();
+      dbUpsertList([boss]);
       tick();
     });
 
@@ -1358,6 +1442,7 @@
       } else if (action === 'delete') {
         bosses = bosses.filter((b) => b.id !== id);
         saveBosses();
+        dbDeleteOne(id);
         tick();
       }
     });
@@ -1383,6 +1468,7 @@
         return;
       }
 
+      let savedBoss = null;
       if (id) {
         const existing = bosses.find((b) => b.id === id);
         if (existing) {
@@ -1398,9 +1484,10 @@
             if (k.startsWith(existing.id + '|')) delete firedAlerts[k];
           }
           saveFired();
+          savedBoss = existing;
         }
       } else {
-        bosses.push({
+        savedBoss = {
           id: uid(),
           name,
           category,
@@ -1410,16 +1497,18 @@
           startAt,
           endAt,
           updatedAt: Date.now(),
-        });
+        };
+        bosses.push(savedBoss);
       }
 
       saveBosses();
+      if (savedBoss) dbUpsertList([savedBoss]);
       closeBossModal();
       tick();
     });
 
     // Modal backdrop & Esc close
-    [el.bossModal, el.settingsModal].forEach((m) => {
+    [el.bossModal, el.settingsModal, el.dbModal].forEach((m) => {
       m.addEventListener('click', (e) => {
         if (e.target === m) m.classList.add('hidden');
       });
@@ -1428,7 +1517,44 @@
       if (e.key === 'Escape') {
         closeBossModal();
         closeSettingsModal();
+        el.dbModal.classList.add('hidden');
       }
+    });
+
+    // Shared DB modal
+    el.btnDbConfig.addEventListener('click', () => {
+      const cfg = window.L2Db ? L2Db.getConfig() : { supabaseUrl: '', supabaseKey: '', roomId: 'default', isConfigured: false };
+      el.dbUrlInput.value = cfg.supabaseUrl || '';
+      el.dbKeyInput.value = cfg.supabaseKey || '';
+      el.dbRoomInput.value = cfg.roomId || 'default';
+      el.dbStatusMsg.textContent = cfg.isConfigured
+        ? `Stav: Připojeno k místnosti „${cfg.roomId}“${cfg.isOverride ? ' (uloženo v prohlížeči)' : ' (z config.js)'}.`
+        : 'Stav: Lokální režim — data jsou jen v tomto prohlížeči.';
+      el.dbModal.classList.remove('hidden');
+    });
+    el.btnCloseDbModal.addEventListener('click', () => el.dbModal.classList.add('hidden'));
+    el.dbForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const url = el.dbUrlInput.value.trim();
+      const key = el.dbKeyInput.value.trim();
+      const room = el.dbRoomInput.value.trim() || 'default';
+      if (!url || !key) {
+        L2Notify.showToast('Chybí údaje', 'Vyplň prosím Supabase Project URL i Anon Key.', 'error');
+        return;
+      }
+      L2Db.saveOverrideConfig(url, key, room);
+      updateDbButton();
+      el.dbModal.classList.add('hidden');
+      await syncFromDb(false);
+    });
+    el.btnSyncNow.addEventListener('click', async () => {
+      await syncFromDb(false);
+    });
+    el.btnClearDbConfig.addEventListener('click', () => {
+      L2Db.clearOverrideConfig();
+      updateDbButton();
+      el.dbModal.classList.add('hidden');
+      L2Notify.showToast('Odpojeno', 'Přepnuto zpět do výchozího nastavení.', 'success');
     });
 
     // Export / Import / Clear
@@ -1461,6 +1587,7 @@
             throw new Error('Neplatný formát');
           }
           saveBosses();
+          dbUpsertList(bosses);
           tick();
           L2Notify.showToast('Import hotov', `Načteno ${bosses.length} RB.`, 'success');
         } catch (_) {
@@ -1478,16 +1605,23 @@
         firedAlerts = {};
         saveBosses();
         saveFired();
+        dbClearAll();
         tick();
       }
     });
 
-    document.addEventListener('visibilitychange', tick);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) syncFromDb(true);
+      tick();
+    });
   }
 
   // Init
+  updateDbButton();
   updateNotifyButton();
   bindEvents();
   tick();
+  syncFromDb(true);
   setInterval(tick, 1000);
+  setInterval(() => syncFromDb(true), 20000);
 })();
