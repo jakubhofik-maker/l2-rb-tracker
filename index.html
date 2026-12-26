@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>L2 RB Tracker — Upozornění na Raid Bossy</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="bg-glow" aria-hidden="true"></div>
+
+  <div class="app-shell">
+    <!-- HEADER -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-emblem" aria-hidden="true">⚔</div>
+        <div>
+          <h1 class="brand-title">L2 RB Tracker</h1>
+          <p class="brand-subtitle">OCR ze screenshotu &amp; upozornění na spawn</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="clock-pill" title="Aktuální místní čas">
+          <span class="dot-live"></span>
+          <span id="liveClock">--:--:--</span>
+        </div>
+        <button id="btnNotifyPerm" class="btn btn-secondary btn-sm" type="button">
+          🔔 Povolit upozornění
+        </button>
+        <button id="btnOpenSettings" class="btn btn-ghost btn-sm" type="button" title="Nastavení upozornění">
+          ⚙ Nastavení
+        </button>
+      </div>
+    </header>
+
+    <!-- HERO: NEAREST SPAWN -->
+    <section id="heroSection" class="hero-card" aria-live="polite">
+      <div class="hero-empty" id="heroEmpty">
+        <div class="hero-empty-icon">🕰</div>
+        <div>
+          <h2>Zatím tu nemáš žádného Raid Bosse</h2>
+          <p>Vlož screenshot ze hry pomocí <strong>Ctrl+V</strong>, přetáhni fotku níže, nebo načti ukázkové RB na vyzkoušení.</p>
+        </div>
+        <div class="hero-empty-actions">
+          <button id="btnLoadDemo" class="btn btn-gold btn-sm" type="button">Načíst ukázková data</button>
+          <button id="btnAddManualHero" class="btn btn-secondary btn-sm" type="button">+ Přidat RB ručně</button>
+        </div>
+      </div>
+
+      <div class="hero-active hidden" id="heroActive">
+        <div class="hero-main">
+          <div class="hero-badge-row">
+            <span class="pill pill-gold" id="heroStatusBadge">NEJBLIŽŠÍ SPAWN</span>
+            <span class="hero-time-meta" id="heroTimeMeta">—</span>
+          </div>
+          <h2 class="hero-boss-name" id="heroBossName">—</h2>
+          <p class="hero-boss-note" id="heroBossNote"></p>
+        </div>
+
+        <div class="hero-countdown-block">
+          <div class="hero-countdown-label" id="heroCountdownLabel">Do spawnu zbývá</div>
+          <div class="hero-countdown" id="heroCountdown">--:--:--</div>
+          <div class="hero-quick-actions">
+            <button id="btnHeroAlive" class="btn btn-emerald btn-sm" type="button">✓ Je živý</button>
+            <button id="btnHeroMute" class="btn btn-ghost btn-sm" type="button">🔔 Alert</button>
+            <button id="btnHeroTest" class="btn btn-ghost btn-sm" type="button">Test zvuku</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Optional compact runner-up strip -->
+      <div id="heroQueue" class="hero-queue hidden"></div>
+    </section>
+
+    <!-- MAIN 2-COLUMN WORKSPACE -->
+    <main class="workspace-grid">
+      <!-- LEFT: SCREENSHOT / OCR PANEL -->
+      <section class="panel panel-ocr">
+        <div class="panel-header">
+          <div>
+            <h2>Nahrát / vložit screenshot</h2>
+            <p class="panel-desc">Udělej výstřižek (<code>Win+Shift+S</code>) a jen stiskni <strong>Ctrl+V</strong></p>
+          </div>
+          <button id="btnToggleTextPaste" class="btn btn-ghost btn-xs" type="button">📋 Vložit text ručně</button>
+        </div>
+
+        <!-- DROPZONE -->
+        <div id="dropZone" class="dropzone" tabindex="0" role="button" aria-label="Nahrát nebo vložit screenshot">
+          <input type="file" id="fileInput" accept="image/*" hidden />
+          <div class="dropzone-content">
+            <div class="dropzone-icon">📸</div>
+            <div class="dropzone-title">Stiskni <kbd>Ctrl+V</kbd> nebo sem přetáhni obrázek</div>
+            <div class="dropzone-sub">Podporuje PNG, JPG, WebP — klidně celý Print Screen (dá se oříznout)</div>
+            <button id="btnPickFile" class="btn btn-secondary btn-sm" type="button">Vybrat soubor z PC</button>
+          </div>
+        </div>
+
+        <!-- MANUAL TEXT PASTE BOX -->
+        <div id="manualTextBox" class="manual-text-box hidden">
+          <label for="rawTextInput" class="field-label">Vlož text seznamu RB (nebo uprav výsledek z OCR):</label>
+          <textarea id="rawTextInput" rows="5" placeholder="Příklad:&#10;Queen Ant 18:30&#10;Core 21:00 - 23:00&#10;Orfen 02:15:40&#10;Baium Alive"></textarea>
+          <div class="inline-actions">
+            <button id="btnParseRawText" class="btn btn-gold btn-sm" type="button">Rozpoznat časy z textu</button>
+            <button id="btnClearRawText" class="btn btn-ghost btn-sm" type="button">Vyčistit</button>
+          </div>
+        </div>
+
+        <!-- IMAGE PREVIEW + OCR CONTROLS -->
+        <div id="imageWorkspace" class="image-workspace hidden">
+          <div class="preview-toolbar">
+            <div class="segmented" role="tablist" aria-label="Náhled obrázku">
+              <button type="button" class="seg-btn active" data-view="original">Originál (výběr výřezu)</button>
+              <button type="button" class="seg-btn" data-view="processed">Náhled pro OCR</button>
+            </div>
+            <div class="preview-toolbar-right">
+              <button id="btnResetCrop" class="btn btn-ghost btn-xs hidden" type="button">Zrušit výřez</button>
+              <button id="btnRemoveImage" class="btn btn-ghost btn-xs" type="button">✕ Zavřít obrázek</button>
+            </div>
+          </div>
+
+          <div class="canvas-stage" id="canvasStage">
+            <canvas id="previewCanvas"></canvas>
+            <canvas id="processedCanvas" class="hidden"></canvas>
+            <div class="crop-hint" id="cropHint">Tip: Táhni myší přes tabulku s RB pro přesnější čtení</div>
+          </div>
+
+          <div class="ocr-options">
+            <div class="field-group">
+              <label for="ocrPreset" class="field-label">Kontrast / pozadí</label>
+              <select id="ocrPreset" class="select">
+                <option value="dark_ui">Tmavá hra (světlý text — L2)</option>
+                <option value="light_ui">Světlé pozadí (web / tabulka)</option>
+                <option value="color_auto">Jen zvětšení (bez inverze)</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="ocrThreshold" class="field-label">Práh ostrosti: <span id="ocrThresholdVal">135</span></label>
+              <input type="range" id="ocrThreshold" min="50" max="220" value="135" class="slider" />
+            </div>
+            <div class="field-group">
+              <label for="ocrLang" class="field-label">Jazyk textu</label>
+              <select id="ocrLang" class="select">
+                <option value="eng">Angličtina (rychlé)</option>
+                <option value="eng+ces">Angličtina + Čeština</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="ocr-options ocr-options-2">
+            <div class="field-group">
+              <label for="scanCategory" class="field-label">Kategorie stránky ze hry</label>
+              <select id="scanCategory" class="select">
+                <option value="auto">Auto podle Lv. / názvu</option>
+                <option value="20-40 lvl+">20-40 lvl+</option>
+                <option value="50 lvl+">50 lvl+</option>
+                <option value="60 lvl+">60 lvl+</option>
+                <option value="70 lvl+">70 lvl+</option>
+                <option value="80 lvl+">80 lvl+</option>
+                <option value="Sub &amp; Nobl">Sub &amp; Nobl</option>
+                <option value="Alliance">Alliance</option>
+                <option value="Epic">Epic</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="serverOffsetSelect" class="field-label">Čas serveru vs. místní čas</label>
+              <select id="serverOffsetSelect" class="select">
+                <option value="auto">Auto ze Server Time na fotce</option>
+                <option value="0">Stejný čas (0 min)</option>
+                <option value="60">Server o 1 hod pozadu (+1h)</option>
+                <option value="120">Server o 2 hod pozadu (+2h)</option>
+                <option value="-60">Server o 1 hod napřed (-1h)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="ocr-run-bar">
+            <button id="btnRunOcr" class="btn btn-gold" type="button">🔍 Přečíst text ze screenshotu</button>
+            <div class="captured-time-pill" id="capturedTimePill" title="Odpočty jako 02:15:00 se počítají od tohoto času">
+              Čas snímku: <strong id="capturedTimeLabel">--:--:--</strong>
+            </div>
+          </div>
+
+          <div id="ocrProgress" class="ocr-progress hidden">
+            <div class="ocr-progress-meta">
+              <span id="ocrStatusText">Připravuji OCR…</span>
+              <span id="ocrPercent">0%</span>
+            </div>
+            <div class="progress-track">
+              <div id="ocrProgressBar" class="progress-fill" style="width: 0%"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- OCR PREVIEW & CONFIRM -->
+        <div id="parsedPreview" class="parsed-preview hidden">
+          <div class="parsed-header">
+            <div>
+              <h3>Rozpoznané záznamy <span id="parsedCountBadge" class="count-pill">0</span></h3>
+              <p class="panel-desc">Zkontroluj časy. Existující RB se <strong>aktualizují</strong> podle jména.</p>
+            </div>
+            <button id="btnToggleRawOcr" class="btn btn-ghost btn-xs" type="button">Zobrazit syrový text</button>
+          </div>
+          <div id="serverTimeBanner" class="server-time-banner hidden"></div>
+
+          <div id="rawOcrDebug" class="raw-ocr-debug hidden">
+            <textarea id="rawOcrTextarea" rows="4" spellcheck="false"></textarea>
+            <button id="btnReparseRawOcr" class="btn btn-secondary btn-xs" type="button">Znovu sparsovat tento text</button>
+          </div>
+
+          <div id="parsedRows" class="parsed-rows"></div>
+
+          <div class="parsed-footer">
+            <button id="btnDiscardParsed" class="btn btn-ghost btn-sm" type="button">Zahodit</button>
+            <button id="btnApplyParsed" class="btn btn-gold btn-sm" type="button">✓ Použít a aktualizovat seznam</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT: RAID BOSS LIST -->
+      <section class="panel panel-list">
+        <div class="panel-header">
+          <div>
+            <h2>Seznam Raid Bossů <span id="bossCountBadge" class="count-pill">0</span></h2>
+            <p class="panel-desc">Seřazeno od nejbližšího spawnu • ukládá se automaticky</p>
+          </div>
+          <div class="list-header-actions">
+            <button id="btnToggleGroup" class="btn btn-ghost btn-sm" type="button" title="Přepnout řazení: podle času vs. po kategoriích">🗂 Podle kategorií</button>
+            <button id="btnAddManual" class="btn btn-secondary btn-sm" type="button">+ Přidat RB</button>
+          </div>
+        </div>
+
+        <div id="catTabs" class="cat-tabs"></div>
+
+        <div class="list-toolbar">
+          <div class="list-toolbar-inputs">
+            <input id="searchInput" type="search" class="input input-sm" placeholder="Hledat RB…" />
+          </div>
+          <div class="filter-pills" id="filterPills">
+            <button type="button" class="filter-pill active" data-filter="all">Vše</button>
+            <button type="button" class="filter-pill" data-filter="upcoming">Čekají</button>
+            <button type="button" class="filter-pill" data-filter="window">Okno</button>
+            <button type="button" class="filter-pill" data-filter="alive">Živí</button>
+          </div>
+        </div>
+
+        <div id="bossList" class="boss-list"></div>
+
+        <div class="list-footer">
+          <div class="list-footer-left">
+            <button id="btnExportJson" class="btn btn-ghost btn-xs" type="button">Export JSON</button>
+            <button id="btnImportJson" class="btn btn-ghost btn-xs" type="button">Import JSON</button>
+            <input type="file" id="importJsonInput" accept="application/json" hidden />
+          </div>
+          <button id="btnClearAll" class="btn btn-danger-ghost btn-xs" type="button">Smazat vše</button>
+        </div>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      OCR běží lokálně v prohlížeči přes <code>Tesseract.js</code> — tvoje screenshoty se nikam neodesílají.
+      Pro spolehlivé upozornění nech tuto záložku otevřenou.
+    </footer>
+  </div>
+
+  <!-- TOAST CONTAINER -->
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <!-- MODAL: ADD / EDIT RB -->
+  <div id="bossModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="bossModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="bossModalTitle">Přidat Raid Bosse</h3>
+        <button id="btnCloseBossModal" class="btn-icon" type="button" aria-label="Zavřít">✕</button>
+      </div>
+      <form id="bossForm" class="modal-body">
+        <input type="hidden" id="editBossId" />
+        <div class="field-group">
+          <label for="bossNameInput" class="field-label">Název Raid Bosse</label>
+          <input id="bossNameInput" type="text" class="input" required placeholder="např. Queen Ant, Orfen, Core…" />
+        </div>
+        <div class="field-row">
+          <div class="field-group">
+            <label for="bossCategoryInput" class="field-label">Kategorie</label>
+            <select id="bossCategoryInput" class="select">
+              <option value="">Bez kategorie</option>
+              <option value="20-40 lvl+">20-40 lvl+</option>
+              <option value="50 lvl+">50 lvl+</option>
+              <option value="60 lvl+">60 lvl+</option>
+              <option value="70 lvl+">70 lvl+</option>
+              <option value="80 lvl+">80 lvl+</option>
+              <option value="Sub &amp; Nobl">Sub &amp; Nobl</option>
+              <option value="Alliance">Alliance</option>
+              <option value="Epic">Epic</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label for="bossNoteInput" class="field-label">Poznámka / Lv.</label>
+            <input id="bossNoteInput" type="text" class="input" placeholder="např. Lv. 70, Ant Nest" />
+          </div>
+        </div>
+        <div class="field-group">
+          <label for="bossTypeInput" class="field-label">Typ stavu / času</label>
+          <select id="bossTypeInput" class="select">
+            <option value="exact">Přesný čas spawnu</option>
+            <option value="window">Respawn okno (od–do)</option>
+            <option value="alive">Živý (Alive)</option>
+            <option value="dead">Mrtvý (bez času)</option>
+          </select>
+        </div>
+        <div id="bossStartGroup" class="field-group">
+          <label for="bossStartInput" class="field-label">Čas spawnu (nebo začátek okna)</label>
+          <input id="bossStartInput" type="datetime-local" class="input" step="1" />
+        </div>
+        <div id="bossEndGroup" class="field-group hidden">
+          <label for="bossEndInput" class="field-label">Konec respawn okna</label>
+          <input id="bossEndInput" type="datetime-local" class="input" step="1" />
+        </div>
+        <label class="checkbox-row">
+          <input id="bossNotifyInput" type="checkbox" checked />
+          <span>Zapnout upozornění pro tohoto bosse</span>
+        </label>
+        <div class="modal-footer">
+          <button id="btnCancelBossModal" class="btn btn-ghost btn-sm" type="button">Zrušit</button>
+          <button class="btn btn-gold btn-sm" type="submit">Uložit RB</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: SETTINGS -->
+  <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="settingsModalTitle">Nastavení upozornění</h3>
+        <button id="btnCloseSettings" class="btn-icon" type="button" aria-label="Zavřít">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="field-group">
+          <span class="field-label">Kdy upozornit před spawnem (začátkem okna):</span>
+          <div class="chip-grid" id="alertOffsetsGrid">
+            <label class="chip-check"><input type="checkbox" value="30" /> <span>30 min předem</span></label>
+            <label class="chip-check"><input type="checkbox" value="15" /> <span>15 min předem</span></label>
+            <label class="chip-check"><input type="checkbox" value="10" /> <span>10 min předem</span></label>
+            <label class="chip-check"><input type="checkbox" value="5" /> <span>5 min předem</span></label>
+            <label class="chip-check"><input type="checkbox" value="1" /> <span>1 min předem</span></label>
+            <label class="chip-check"><input type="checkbox" value="0" /> <span>Při spawnu</span></label>
+          </div>
+        </div>
+
+        <div class="field-row">
+          <div class="field-group">
+            <label for="soundStyleSelect" class="field-label">Zvuk upozornění</label>
+            <select id="soundStyleSelect" class="select">
+              <option value="chime">Fantasy chime</option>
+              <option value="bell">Jemný zvon</option>
+              <option value="alarm">Výrazný alarm</option>
+              <option value="none">Bez zvuku</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label for="volumeSlider" class="field-label">Hlasitost: <span id="volumeVal">70%</span></label>
+            <input id="volumeSlider" type="range" min="0" max="100" value="70" class="slider" />
+          </div>
+        </div>
+
+        <label class="checkbox-row">
+          <input id="autoBrowserNotif" type="checkbox" checked />
+          <span>Zobrazovat systémové notifikace Windows / prohlížeče</span>
+        </label>
+        <label class="checkbox-row">
+          <input id="autoTabTitle" type="checkbox" checked />
+          <span>Zobrazovat odpočet nejbližšího RB v názvu záložky</span>
+        </label>
+
+        <div class="modal-footer">
+          <button id="btnTestAlertSettings" class="btn btn-secondary btn-sm" type="button">🔔 Otestovat upozornění</button>
+          <button id="btnSaveSettings" class="btn btn-gold btn-sm" type="button">Hotovo</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tesseract.js v5 -->
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" defer></script>
+  <script src="parser.js" defer></script>
+  <script src="ocr.js" defer></script>
+  <script src="notify.js" defer></script>
+  <script src="app.js" defer></script>
+</body>
+</html>
